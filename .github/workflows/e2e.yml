@@ -1,0 +1,73 @@
+name: e2e
+
+on:
+  pull_request:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Traer el código del backend
+        uses: actions/checkout@v4
+        with:
+          repository: agusnespral/nitro-prisma-zod-realworld-example-app
+          path: backend
+
+      - name: Instalar bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Backend - instalar y preparar la DB
+        working-directory: backend
+        run: |
+          bun install
+          bun run prepare
+          bun run db:generate
+          bun run db:push
+
+      - name: Backend - levantarlo en segundo plano
+        working-directory: backend
+        run: JWT_SECRET=dxLmhnE0pRY2+vUlu+i5Pxh8LTxLBTgBWdp82W74mMs= bun run dev &
+      
+      - name: Backend - esperar a que responda
+        run: |
+          for i in {1..30}; do
+            if curl -s http://localhost:3000/api/tags > /dev/null; then
+              echo "Backend listo ✅"
+              exit 0
+            fi
+            echo "Esperando al backend... ($i)"
+            sleep 2
+          done
+          echo "El backend no respondió a tiempo ❌"
+          exit 1
+      - name: Traer el código del frontend
+        uses: actions/checkout@v4
+        with:
+          path: frontend
+
+      - name: Instalar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Frontend - instalar dependencias
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend - instalar navegadores de Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Correr los tests e2e
+        working-directory: frontend
+        env:
+          PORT: 3002
+        run: npm run test:e2e
+
+      - name: Subir el reporte de Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+          retention-days: 7
